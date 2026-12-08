@@ -24,6 +24,14 @@ No es un tratamiento médico ni promete resultados: es relajación y autosugesti
 4. **Solo respirar** deja el anillo marcando el ritmo, sin voz.
 5. **Copiar guion** copia el texto con las pausas marcadas, por si se quiere grabar una versión nueva.
 
+## Modo foco y Solo respirar
+- Al tocar **▶ Empezar** desaparece todo y queda solo el anillo que marca la respiración. Cuando termina el audio, la app vuelve sola a la pantalla normal. **Terminar** corta antes.
+- **Solo respirar** muestra el anillo con las palabras "Inhalá" y "Soltá", y suenan olas de mar sincronizadas: la ola sube al inhalar y se retira al soltar.
+
+## Agregar un audio propio
+- **+ Agregar audio desde el teléfono** permite elegir cualquier MP3 del teléfono. Queda guardado solo en ese teléfono, aparece como una sesión más ("Tu audio") y usa el modo foco.
+- **Quitar este audio** lo borra. Los audios propios no se suben a ningún lado.
+
 ## Contador de cigarrillos
 - Se cargan el precio del atado, los cigarrillos por atado y los cigarrillos por día. Los valores que trae al principio son de ejemplo.
 - Muestra cuánto se gasta por mes y por año.
