@@ -44,6 +44,16 @@ input{min-height:44px;font-size:16px;background:#0f0e0c;border:1px solid var(--l
 .ses button span{font-size:13px;color:var(--mute)}
 .ses button[aria-pressed=true]{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
 .ctl{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.fx{display:none}
+body.focus{overflow:hidden}
+body.focus>*:not(header):not(script):not(style){display:none!important}
+body.focus header>*:not(.orb):not(.fx){display:none!important}
+body.focus header{position:fixed;inset:0;max-width:none;display:grid;place-items:center;align-content:center;gap:18px;background:var(--bg);z-index:9}
+body.focus .orb{width:min(82vw,440px);margin:0}
+body.focus #cue{display:none}
+body.focus .fx{display:grid;gap:22px;justify-items:center}
+#bw{font-family:Cinzel,serif;font-size:24px;color:var(--gold);min-height:1.2em;transition:opacity 1s}
+#end{border-color:transparent;background:none;color:var(--mute);font-size:14px}
 #line{min-height:5.2em;text-align:center;font-size:18px;line-height:1.5;padding:0 6px}
 #line small{display:block;color:var(--mute);font-size:13px;margin-top:6px}
 </style>
@@ -61,6 +71,7 @@ input{min-height:44px;font-size:16px;background:#0f0e0c;border:1px solid var(--l
     </svg>
     <div id="cue">Elegí<br>una sesión</div>
   </div>
+  <div class="fx"><div id="bw" aria-live="polite"></div><button id="end">Terminar</button></div>
   <div class="ses" id="ses"></div>
   <div id="line" aria-live="polite"></div>
   <div class="ctl">
@@ -226,19 +237,33 @@ const loadV=()=>{if(!('speechSynthesis' in window)){$('voz').textContent='Este n
   const v=speechSynthesis.getVoices();voice=v.find(x=>/es[-_]AR/i.test(x.lang))||v.find(x=>/es[-_](419|US|MX|UY)/i.test(x.lang))||v.find(x=>/^es/i.test(x.lang))||null;
   $('voz').textContent=voice?'Voz: '+voice.name:'Sin voz en español en este equipo: el guion se lee en pantalla.'};
 if('speechSynthesis' in window){speechSynthesis.onvoiceschanged=loadV}loadV();
-const breathe=on=>{clearInterval(bt);if(!on){ring.style.transform='scale(1)';return}let a=0;const f=()=>{a=!a;ring.style.transform=a?'scale(1.28)':'scale(.9)'};f();bt=setInterval(f,4500)};
+let ac=null,sea=null,wl=null;
+function seaStart(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();
+  const n=ac.sampleRate*4,buf=ac.createBuffer(1,n,ac.sampleRate),d=buf.getChannelData(0);let l=0;for(let i=0;i<n;i++){l=(l+0.02*(Math.random()*2-1))/1.02;d[i]=l*3.5}
+  const src=ac.createBufferSource();src.buffer=buf;src.loop=true;const lp=ac.createBiquadFilter();lp.type='lowpass';lp.frequency.value=350;const g=ac.createGain();g.gain.value=0.05;
+  src.connect(lp).connect(g).connect(ac.destination);src.start();sea={src,lp,g}}catch(e){sea=null}}
+function seaWave(inhale){if(!sea)return;const t=ac.currentTime;sea.g.gain.cancelScheduledValues(t);sea.lp.frequency.cancelScheduledValues(t);
+  sea.g.gain.setValueAtTime(sea.g.gain.value,t);sea.lp.frequency.setValueAtTime(sea.lp.frequency.value,t);
+  if(inhale){sea.g.gain.linearRampToValueAtTime(0.55,t+4.2);sea.lp.frequency.exponentialRampToValueAtTime(1800,t+4.2)}
+  else{sea.g.gain.linearRampToValueAtTime(0.08,t+4.4);sea.lp.frequency.exponentialRampToValueAtTime(320,t+4.4)}}
+function seaStop(){if(!sea)return;const s=sea;sea=null;try{const t=ac.currentTime;s.g.gain.cancelScheduledValues(t);s.g.gain.setValueAtTime(s.g.gain.value,t);s.g.gain.linearRampToValueAtTime(0,t+1.2);setTimeout(()=>s.src.stop(),1400)}catch(e){}}
+const breathe=(on,words=true)=>{clearInterval(bt);if(!on){ring.style.transform='scale(1)';$('bw').textContent='';return}let a=0;const f=()=>{a=!a;ring.style.transform=a?'scale(1.28)':'scale(.9)';$('bw').textContent=words?(a?'Inhalá':'Soltá'):'';seaWave(a)};f();bt=setInterval(f,4500)};
+async function focusOn(){document.body.classList.add('focus');scrollTo(0,0);try{wl=await navigator.wakeLock.request('screen')}catch(e){}}
+function focusOff(){document.body.classList.remove('focus');try{wl&&wl.release()}catch(e){}wl=null}
+addEventListener('keydown',e=>{if(e.key==='Escape'&&document.body.classList.contains('focus')){stop();focusOff()}});
 const au=new Audio();au.preload='none';
-function stop(){run++;clearTimeout(timer);try{speechSynthesis.cancel()}catch(e){}try{au.pause()}catch(e){}breathe(false)}
-function playAudio(){stop();const my=run;breathe(true);cue.innerHTML='';$('line').innerHTML='Escuchá con los ojos cerrados.<small>Voz grabada · podés seguir el ritmo del anillo.</small>';au.src=cur.a;au.currentTime=0;au.onended=()=>{if(my===run){breathe(false);cue.innerHTML='Listo';$('line').textContent='Si querés, anotá este antojo como superado.'}};au.play().catch(()=>{$('line').textContent='No se pudo reproducir el audio: probá de nuevo.'})}
-function play(){stop();const my=run;let i=0;breathe(true);
-  const next=()=>{if(my!==run)return;if(i>=cur.l.length){breathe(false);cue.innerHTML='Listo';return}
+function stop(){run++;clearTimeout(timer);try{speechSynthesis.cancel()}catch(e){}try{au.pause()}catch(e){}seaStop();breathe(false)}
+function playAudio(){stop();const my=run;focusOn();breathe(true,false);cue.innerHTML='';$('line').innerHTML='Escuchá con los ojos cerrados.<small>Voz grabada · podés seguir el ritmo del anillo.</small>';au.src=cur.a;au.currentTime=0;au.onended=()=>{if(my===run){breathe(false);focusOff();cue.innerHTML='Listo';$('line').textContent=cur.id==='antojo'?'Si querés, anotá este antojo como superado.':'Sesión terminada. Volvé cuando lo necesites.'}};au.play().catch(()=>{focusOff();breathe(false);$('line').textContent='No se pudo reproducir el audio: probá de nuevo.'})}
+function play(){stop();const my=run;let i=0;focusOn();breathe(true);
+  const next=()=>{if(my!==run)return;if(i>=cur.l.length){breathe(false);focusOff();cue.innerHTML='Listo';return}
     const[tx,p]=cur.l[i++];$('line').innerHTML='';$('line').textContent=tx;
     const after=()=>{if(my===run)timer=setTimeout(next,p*1000)};
     if(voice){const u=new SpeechSynthesisUtterance(tx);u.voice=voice;u.lang=voice.lang;u.rate=.82;u.pitch=.9;u.onend=after;u.onerror=after;speechSynthesis.speak(u)}
     else timer=setTimeout(after,Math.max(3000,tx.length*70))};
   cue.innerHTML='';next()}
 $('play').onclick=()=>cur.a?playAudio():play();$('stop').onclick=()=>{stop();$('line').textContent='En pausa.'};
-$('breath').onclick=()=>{stop();breathe(true);cue.innerHTML='';$('line').innerHTML='Inhalá cuando el anillo crece, soltá cuando se achica.<small>Tocá Parar para terminar.</small>'};
+$('breath').onclick=()=>{stop();seaStart();focusOn();breathe(true);cue.innerHTML='';$('line').textContent=''};
+$('end').onclick=()=>{stop();focusOff();$('line').textContent='En pausa.'};
 $('copy').onclick=async()=>{const t=cur.t+'\n\n'+cur.l.map(([x,p])=>x+(p?` [pausa ${p} s]`:'')).join('\n');try{await navigator.clipboard.writeText(t);$('copy').textContent='Copiado ✓'}catch(e){$('line').textContent='No se pudo copiar en este navegador.'}setTimeout(()=>$('copy').textContent='Copiar guion',2000)};
 
 /* --- cigarrillos --- */
