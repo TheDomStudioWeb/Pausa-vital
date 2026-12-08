@@ -45,6 +45,8 @@ input{min-height:44px;font-size:16px;background:#0f0e0c;border:1px solid var(--l
 .ses button[aria-pressed=true]{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
 .ctl{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
 .fx{display:none}
+.addau{display:inline-flex;align-items:center;min-height:44px;padding:8px 16px;border:1px dashed var(--line);border-radius:12px;color:var(--mute);cursor:pointer;font-size:15px}
+.addau:focus-within{outline:2px solid var(--gold)}
 body.focus{overflow:hidden}
 body.focus>*:not(header):not(script):not(style){display:none!important}
 body.focus header>*:not(.orb):not(.fx){display:none!important}
@@ -79,6 +81,8 @@ body.focus .fx{display:grid;gap:22px;justify-items:center}
     <button id="stop">■ Parar</button>
     <button id="breath">Solo respirar</button>
     <button id="copy">Copiar guion</button>
+    <button id="del" hidden>Quitar este audio</button>
+    <label class="addau"><input type="file" id="file" accept="audio/*" hidden>+ Agregar audio desde el teléfono</label>
   </div>
   <p class="muted" id="voz" style="text-align:center;margin:0"></p>
 </header>
@@ -229,10 +233,25 @@ const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth
 /* --- reproductor --- */
 let cur=S[0],run=0,timer=null,voice=null,bt=null;
 const ring=$('ring'),cue=$('cue');
-$('ses').innerHTML=S.map(s=>`<button data-id="${s.id}" aria-pressed="false"><b>${s.t}</b><span>${s.d}</span></button>`).join('');
-const pick=id=>{cur=S.find(s=>s.id===id);document.querySelectorAll('#ses button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.id===id));cue.innerHTML=cur.t.replace(' ','<br>');$('line').textContent=''};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const renderSes=()=>{$('ses').innerHTML=S.map(s=>`<button data-id="${esc(s.id)}" aria-pressed="${s===cur}"><b>${esc(s.t)}</b><span>${esc(s.d)}</span></button>`).join('')};
+renderSes();
+const pick=id=>{cur=S.find(s=>s.id===id);$('del').hidden=!cur.own;document.querySelectorAll('#ses button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.id===id));cue.innerHTML=esc(cur.t).replace(' ','<br>');$('line').textContent=''};
 $('ses').addEventListener('click',e=>{const b=e.target.closest('button');if(b){stop();pick(b.dataset.id)}});
 pick('antojo');
+const mins=s=>{const m=Math.round(s/60);return m<1?'1 min':m+' min'};
+fetch('audio/extra.json').then(r=>r.ok?r.json():[]).then(L=>{L.forEach(x=>S.push(Object.assign({l:[]},x)));renderSes()}).catch(()=>{});
+let idb=null;
+const db=()=>new Promise((ok,ko)=>{if(idb)return ok(idb);try{const q=indexedDB.open('domino-pausa',1);q.onupgradeneeded=()=>q.result.createObjectStore('audios',{keyPath:'id'});q.onsuccess=()=>ok(idb=q.result);q.onerror=()=>ko(q.error)}catch(e){ko(e)}});
+const addOwn=r=>S.push({id:r.id,t:r.name,d:'Tu audio · '+mins(r.dur),a:URL.createObjectURL(r.blob),l:[],own:true});
+db().then(d=>{const q=d.transaction('audios').objectStore('audios').getAll();q.onsuccess=()=>{q.result.forEach(addOwn);renderSes()}}).catch(()=>{});
+$('file').onchange=()=>{const f=$('file').files[0];if(!f)return;const u=URL.createObjectURL(f),t=new Audio();t.preload='metadata';
+  t.onloadedmetadata=async()=>{const r={id:'u-'+Date.now(),name:f.name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ').slice(0,60),dur:t.duration||0,blob:f};URL.revokeObjectURL(u);
+    try{const d=await db();await new Promise((ok,ko)=>{const tx=d.transaction('audios','readwrite');tx.objectStore('audios').put(r);tx.oncomplete=ok;tx.onerror=()=>ko(tx.error)});addOwn(r);renderSes();pick(r.id);$('line').textContent='Audio agregado: quedó guardado en este teléfono.'}
+    catch(e){$('line').textContent='No se pudo guardar el audio en este navegador.'}$('file').value=''};
+  t.onerror=()=>{$('line').textContent='Ese archivo no se puede reproducir.';$('file').value=''};t.src=u};
+$('del').onclick=async()=>{if(!cur.own)return;const id=cur.id;try{const d=await db();d.transaction('audios','readwrite').objectStore('audios').delete(id)}catch(e){}
+  const i=S.findIndex(s=>s.id===id);if(i>-1)S.splice(i,1);stop();renderSes();pick('antojo');$('line').textContent='Audio quitado.'};
 const loadV=()=>{if(!('speechSynthesis' in window)){$('voz').textContent='Este navegador no tiene voz: el guion se muestra en pantalla con sus pausas.';return}
   const v=speechSynthesis.getVoices();voice=v.find(x=>/es[-_]AR/i.test(x.lang))||v.find(x=>/es[-_](419|US|MX|UY)/i.test(x.lang))||v.find(x=>/^es/i.test(x.lang))||null;
   $('voz').textContent=voice?'Voz: '+voice.name:'Sin voz en español en este equipo: el guion se lee en pantalla.'};
@@ -264,7 +283,7 @@ function play(){stop();const my=run;let i=0;focusOn();breathe(true);
 $('play').onclick=()=>cur.a?playAudio():play();$('stop').onclick=()=>{stop();$('line').textContent='En pausa.'};
 $('breath').onclick=()=>{stop();seaStart();focusOn();breathe(true);cue.innerHTML='';$('line').textContent=''};
 $('end').onclick=()=>{stop();focusOff();$('line').textContent='En pausa.'};
-$('copy').onclick=async()=>{const t=cur.t+'\n\n'+cur.l.map(([x,p])=>x+(p?` [pausa ${p} s]`:'')).join('\n');try{await navigator.clipboard.writeText(t);$('copy').textContent='Copiado ✓'}catch(e){$('line').textContent='No se pudo copiar en este navegador.'}setTimeout(()=>$('copy').textContent='Copiar guion',2000)};
+$('copy').onclick=async()=>{if(!cur.l.length){$('line').textContent='Esta sesión no tiene guion escrito.';return}const t=cur.t+'\n\n'+cur.l.map(([x,p])=>x+(p?` [pausa ${p} s]`:'')).join('\n');try{await navigator.clipboard.writeText(t);$('copy').textContent='Copiado ✓'}catch(e){$('line').textContent='No se pudo copiar en este navegador.'}setTimeout(()=>$('copy').textContent='Copiar guion',2000)};
 
 /* --- cigarrillos --- */
 ['pp','pc','pd'].forEach(k=>{$(k).value=D[k];$(k).addEventListener('input',()=>{D[k]=+$(k).value||0;D.ej=false;save();cig()})});
